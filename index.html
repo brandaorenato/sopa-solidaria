@@ -297,7 +297,7 @@ nav.tabs button[aria-current="page"] span{background:var(--sunk);box-shadow:inse
 'use strict';
 /* ================== utilidades ================== */
 var KEY = 'sopa-solidaria-v1';
-var VERSAO = '2.4';
+var VERSAO = '2.5';
 function $(s){ return document.querySelector(s); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var s = String(v == null ? '' : v).trim(); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); var n = parseFloat(s); return isFinite(n) ? n : 0; }
@@ -515,6 +515,21 @@ function syncInfo(){
 /* ================== regras do grupo ================== */
 function lancs(){ return all('lanc'); }
 function somar(L){ var e = 0, s = 0; L.forEach(function(l){ var v = num(l.valor); if (l.tipo === 'ent') e += v; else s += v; }); return {e:e, s:s, saldo:e - s}; }
+function cicloTipo(){ var t = cfg().ciclo; return t === 'seme' || t === 'tudo' ? t : 'ano'; }
+function saldoAntes(d){ var D0 = ymd(d); return somar(lancs().filter(function(l){ return l.data < D0; })).saldo; }
+function saldoCiclo(off){ var tp = cicloTipo(); var p = periodo(tp, off || 0); var t = somar(lancsEntre(p.a, p.b)); var ant = (cfg().levar && tp !== 'tudo') ? saldoAntes(p.a) : 0; return {p:p, e:t.e, s:t.s, ant:ant, saldo:t.saldo + ant, fim:addDays(p.b, -1)}; }
+function cicloNome(p){ return p.tipo === 'ano' ? String(p.a.getFullYear()) : p.tipo === 'seme' ? p.label : 'desde o início'; }
+function balancosFechados(){
+  var ds = lancs().map(function(l){ return l.data; }).filter(Boolean).sort(); if (!ds.length) return [];
+  var n = new Date(), y = n.getFullYear(), semCur = y * 2 + (n.getMonth() < 6 ? 0 : 1), y0 = pd(ds[0]).getFullYear(), out = [];
+  for (var ano = y; ano >= y0; ano--){
+    var g = {ano:ano, fechado:ano < y, off:ano - y, sems:[]};
+    var ta = somar(lancsEntre(new Date(ano, 0, 1), new Date(ano + 1, 0, 1))); g.e = ta.e; g.s = ta.s; g.saldo = ta.saldo;
+    [1, 0].forEach(function(k){ var idx = ano * 2 + k; if (idx >= semCur) return; var t = somar(lancsEntre(new Date(ano, k * 6, 1), new Date(ano, k * 6 + 6, 1))); if (!t.e && !t.s) return; g.sems.push({nome:(k + 1) + 'º semestre', off:idx - semCur, e:t.e, s:t.s, saldo:t.saldo}); });
+    if ((g.fechado && (g.e || g.s)) || g.sems.length) out.push(g);
+  }
+  return out;
+}
 function lancsEntre(a, b){ var A = ymd(a), B = ymd(b); return lancs().filter(function(l){ return l.data >= A && l.data < B; }); }
 function totalCompra(c){ return (c.itens || []).reduce(function(t, i){ return t + (i.doado ? 0 : num(i.qtd) * num(i.preco)); }, 0); }
 function compras(){ return all('compra').sort(function(a, b){ return (b.data || '').localeCompare(a.data || '') || (b.u - a.u); }); }
@@ -688,7 +703,7 @@ function renderTopo(){
 var VIEWS = {};
 
 VIEWS.inicio = function(){
-  var c = cfg(); var tudo = somar(lancs()); var hj = new Date();
+  var c = cfg(); var tudo = saldoCiclo(0); var hj = new Date();
   var mes = somar(lancsEntre(new Date(hj.getFullYear(), hj.getMonth(), 1), new Date(hj.getFullYear(), hj.getMonth() + 1, 1)));
   var h = '';
   var passos = [
@@ -707,7 +722,7 @@ VIEWS.inicio = function(){
       '<div class="steps">' + passos.map(function(p, i){ return '<button class="step' + (p[0] ? ' ok' : '') + '" data-a="' + p[3] + '" data-v="' + p[4] + '" data-x="' + p[5] + '"><span class="n">' + (p[0] ? ic('check', 16) : (i + 1)) + '</span><span class="grow stack" style="gap:1px"><span class="st b">' + p[1] + '</span><span class="tiny muted">' + p[2] + '</span></span>' + ic('chev', 18) + '</button>'; }).join('') + '</div>' +
       '<div class="row wrapr">' + (Object.keys(S.recs).some(function(k){ return S.recs[k].ex && !S.recs[k].d; }) ? '' : '<button class="btn ghost sm" data-a="exemplos">Ver com exemplo</button>') + '<button class="btn out sm" data-a="semGuia">Esconder</button></div></div>';
   }
-  h += '<button class="card hero stack" style="text-align:left" data-a="verTudo"><span class="small m b">Saldo em caixa</span><span class="big">' + brl(tudo.saldo) + '</span>' + (tudo.saldo < 0 ? '<span class="small b" style="color:var(--yel)">Saiu mais do que entrou. Toque para ver todos os lançamentos.</span>' : '') +
+  h += '<button class="card hero stack" style="text-align:left" data-a="verTudo"><span class="small m b">Saldo em caixa' + (tudo.p.tipo === 'tudo' ? '' : ' · ' + esc(cicloNome(tudo.p))) + '</span><span class="big">' + brl(tudo.saldo) + '</span>' + (tudo.ant ? '<span class="tiny m">Inclui ' + brl(tudo.ant) + ' que sobrou do período anterior</span>' : '') + (tudo.saldo < 0 ? '<span class="small b" style="color:var(--yel)">Saiu mais do que entrou. Toque para ver os lançamentos.</span>' : '') +
     '<div class="g2"><div style="background:var(--pet2);border-radius:14px;padding:10px 12px" class="stack"><span class="tiny m b" style="gap:0">Entrou no mês</span><span class="b num" style="color:var(--yel)">+ ' + brl(mes.e) + '</span></div>' +
     '<div style="background:var(--pet2);border-radius:14px;padding:10px 12px" class="stack"><span class="tiny m b">Saiu no mês</span><span class="b num">− ' + brl(mes.s) + '</span></div></div></button>';
   var p = proximaSopa();
@@ -822,7 +837,7 @@ VIEWS.caixa = function(){
   var mx = 1; p.bk.forEach(function(x){ mx = Math.max(mx, x.e, x.s); });
   var h = '<div class="seg" role="group" aria-label="Período">' + [['sem','Semana'],['mes','Mês'],['tri','Trim.'],['seme','Sem.'],['ano','Ano'],['tudo','Tudo']].map(function(x){ return '<button data-a="per" data-v="' + x[0] + '" aria-pressed="' + (V.per === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
   h += '<div class="row between"><button class="icb" data-a="off" data-v="-1" aria-label="Período anterior">' + ic('left') + '</button><span class="b">' + esc(p.label) + '</span><button class="icb" data-a="off" data-v="1" aria-label="Próximo período"' + (V.off >= 0 ? ' disabled style="opacity:.4"' : '') + '>' + ic('chev') + '</button></div>';
-  var tg = somar(lancs()); h += '<button class="card row between" style="text-align:left;color:var(--ink);padding:12px 16px" data-a="per" data-v="tudo"><span class="small b">Saldo total do caixa</span><span class="b num" style="color:' + (tg.saldo < 0 ? 'var(--warn)' : 'var(--good)') + '">' + brl(tg.saldo) + '</span></button>';
+  var tg = saldoCiclo(0); h += '<button class="card stack" style="text-align:left;color:var(--ink);padding:12px 16px;gap:2px" data-a="verTudo"><span class="row between"><span class="small b">Saldo em caixa' + (tg.p.tipo === 'tudo' ? '' : ' · ' + esc(cicloNome(tg.p))) + '</span><span class="b num" style="color:' + (tg.saldo < 0 ? 'var(--warn)' : 'var(--good)') + '">' + brl(tg.saldo) + '</span></span>' + (tg.p.tipo === 'tudo' ? '' : '<span class="tiny muted">O balanço fecha em ' + dFull(ymd(tg.fim)) + '. Depois a contagem recomeça' + (cfg().levar ? ' com o que sobrou' : ' do zero') + '.</span>') + '</button>';
   h += '<div class="g3"><div class="card stack" style="padding:12px;gap:4px"><span class="tiny muted">Entradas</span><span class="b num" style="color:var(--acc)">' + brl(t.e) + '</span></div><div class="card stack" style="padding:12px;gap:4px"><span class="tiny muted">Saídas</span><span class="b num" style="color:var(--warn)">' + brl(t.s) + '</span></div><div class="card hero stack" style="padding:12px;gap:4px"><span class="tiny m">Resultado</span><span class="b num" style="color:var(--yel)">' + brl(t.saldo) + '</span></div></div>';
   h += '<div class="card stack"><div class="row between"><span class="b small">Por ' + (V.per === 'sem' ? 'dia' : V.per === 'mes' ? 'semana' : 'mês') + '</span><span class="row" style="gap:10px"><span class="lg"><i class="e" style="background:var(--pet)"></i>Entrou</span><span class="lg"><i style="background:var(--yel)"></i>Saiu</span></span></div>' +
     '<div class="chart">' + p.bk.map(function(x){ return '<div class="bk" title="' + esc(x.rot) + ': entrou ' + brl(x.e) + ', saiu ' + brl(x.s) + '"><i class="e" style="height:' + (x.e / mx * 100) + '%"></i><i class="s" style="height:' + (x.s / mx * 100) + '%"></i></div>'; }).join('') + '</div>' +
@@ -836,6 +851,14 @@ VIEWS.caixa = function(){
   else h += '<div class="list">' + L.map(function(l){
     return '<button class="li" data-a="sheet" data-v="lanc" data-id="' + l.id + '"><span class="tx"><span class="b">' + esc(l.desc || (l.tipo === 'ent' ? 'Entrada' : 'Saída')) + '</span><span class="small muted">' + dLong(l.data) + ' · ' + esc(l.forma || '') + (l.doador ? ' · ' + esc(l.doador) : '') + '</span></span><span class="b num" style="color:' + (l.tipo === 'ent' ? 'var(--acc)' : 'var(--warn)') + '">' + (l.tipo === 'ent' ? '+ ' : '− ') + brl(l.valor) + '</span></button>';
   }).join('') + '</div>';
+  var bf = balancosFechados();
+  h += '<span class="sec">Balanços fechados</span>';
+  if (!bf.length) h += '<div class="empty"><span class="small">Ainda não há balanço fechado. Quando um semestre ou um ano termina, ele fica guardado aqui com o seu relatório.</span></div>';
+  else h += bf.map(function(g){
+    var lin = function(nome, per, off, x, forte){ return '<button class="li" data-a="abrirBal" data-v="' + per + '|' + off + '"><span class="tx"><span class="' + (forte ? 'b' : '') + '">' + esc(nome) + '</span><span class="small muted">Entrou ' + brl(x.e) + ' · Saiu ' + brl(x.s) + '</span></span><span class="b num" style="color:' + (x.saldo < 0 ? 'var(--warn)' : 'var(--acc)') + '">' + brl(x.saldo) + '</span></button>'; };
+    return '<div class="list">' + (g.fechado ? lin('Ano ' + g.ano, 'ano', g.off, g, true) : '<div class="li"><span class="tx"><span class="b">' + g.ano + '</span><span class="small muted">Ano em andamento</span></span></div>') + g.sems.map(function(sm){ return lin(sm.nome + ' ' + g.ano, 'seme', sm.off, sm); }).join('') + '</div>';
+  }).join('');
+  h += '<span class="tiny muted" style="text-align:center">Toque num balanço para ver os lançamentos e gerar o PDF.</span>';
   return h;
 };
 
@@ -1011,6 +1034,9 @@ VIEWS.ajustes = function(){
   }
   h += '<span class="tiny muted">' + S.pend.length + ' alteração(ões) aguardando envio.</span></div>';
   var tm = S.meta.tema || 'auto';
+  var cic = cicloTipo();
+  h += '<div class="card stack"><span class="b">Fechamento do caixa</span><span class="small muted">Quando o período termina, o saldo recomeça e o balanço antigo fica guardado no Caixa, em Balanços fechados.</span><div class="seg" role="group" aria-label="Fechamento">' + [['ano','Anual'],['seme','Semestral'],['tudo','Nunca']].map(function(x){ return '<button data-a="ciclo" data-v="' + x[0] + '" aria-pressed="' + (cic === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+    (cic === 'tudo' ? '' : '<label class="row between" style="gap:12px"><span class="small">Começar o novo período com o dinheiro que sobrou do anterior</span><input type="checkbox" data-a="levar"' + (cfg().levar ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--pet)"></label>') + '</div>';
   h += '<div class="card stack"><span class="b">Aparência</span><div class="seg" role="group" aria-label="Tema">' + [['auto','Automático'],['claro','Claro'],['escuro','Escuro']].map(function(x){ return '<button data-a="tema" data-v="' + x[0] + '" aria-pressed="' + (tm === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div><span class="tiny muted">' + (tm === 'auto' ? 'Segue o modo claro ou escuro do celular.' : 'Vale só para este aparelho.') + '</span></div>';
   h += '<div class="card stack"><span class="b">Backup</span><span class="small muted">Guarde uma cópia de tudo num arquivo, ou restaure de um backup.</span><div class="g2"><button class="btn ghost" data-a="backup">' + ic('down', 18) + 'Exportar</button><label class="btn ghost filebtn">' + ic('up', 18) + 'Importar<input type="file" accept=".json,application/json" data-import="1" aria-label="Importar backup"></label></div></div>';
   var temEx = Object.keys(S.recs).some(function(k){ return S.recs[k].ex && !S.recs[k].d; });
@@ -1255,7 +1281,10 @@ A.salvarLanc = function(){
   var l = D.id ? get(D.id) : {id:uid(), c:'lanc'}; l.tipo = D.tipo; l.valor = num(D.valor); l.data = D.data || hoje(); l.forma = D.forma; l.desc = String(D.desc || '').trim(); l.doador = String(D.doador || '').trim(); l.comp = D.comp || '';
   D._novas = []; fechar(); gravar(l); toast(l.tipo === 'ent' ? 'Entrada registrada' : 'Saída registrada');
 };
-A.verTudo = function(){ V.per = 'tudo'; V.off = 0; ir('caixa'); };
+A.verTudo = function(){ V.per = cicloTipo(); V.off = 0; ir('caixa'); };
+A.abrirBal = function(v){ var x = String(v).split('|'); V.per = x[0]; V.off = num(x[1]); ir('caixa'); };
+A.ciclo = function(v){ var c = cfg(); c.ciclo = v; gravar(c); render(); };
+A.levar = function(){ var c = cfg(); c.levar = !c.levar; gravar(c); render(); };
 A.salvarLancDup = function(){ D._dupOk = true; A.salvarLanc(); };
 A.tipoE = function(v){ D.tipo = v; if (v === 'sopa' && !(D.escala || []).length) D.escala = escalaPadrao(); renderSheet(); };
 A.addTarefa = function(){ D.escala = D.escala || []; D.escala.push({id:uid(), tarefa:'', hora:'', vagas:1, pessoas:[]}); renderSheet(); };
@@ -1534,7 +1563,7 @@ function gerarPDF(p){
   topo();
   var bx = [['Entradas', brl(t.e), PET], ['Saídas', brl(t.s), WARN], ['Resultado do período', brl(t.saldo), PET]];
   bx.forEach(function(b, i){ var x = 40 + i * 175; pdf.r(x, 680, 165, 56, i === 2 ? PET : SOFT); pdf.t(x + 12, 718, b[0], 9, false, i === 2 ? '#CFE3E7' : MUT); pdf.t(x + 12, 694, b[1], 16, true, i === 2 ? YEL : b[2]); });
-  pdf.t(40, 660, 'Saldo total em caixa até hoje: ' + brl(somar(lancs()).saldo), 10, false, MUT);
+  var antP = (cfg().levar && p.tipo !== 'tudo') ? saldoAntes(p.a) : 0; pdf.t(40, 660, (p.b <= new Date() ? 'Balanço fechado em ' + dFull(ymd(addDays(p.b, -1))) : 'Período em andamento') + (antP ? '  ·  Veio do período anterior: ' + brl(antP) + '  ·  Saldo no fim: ' + brl(antP + t.saldo) : ''), 10, false, MUT);
   var y = 640;
   pdf.t(40, y, 'Distribuição', 12, true, PET); y -= 18;
   pdf.t(40, y, ds.sopas ? ds.sopas + ' sopa(s) realizada(s)  ·  ' + fq(ds.entregues) + ' porções entregues  ·  ' + fq(ds.pessoas) + ' pessoas atendidas' + (ds.entregues ? '  ·  custo médio ' + brl(t.s / ds.entregues) + ' por porção' : '') : 'Nenhuma sopa encerrada neste período.', 10, false, '#17252A'); y -= 30;
