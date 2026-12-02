@@ -79,7 +79,8 @@ header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;backgroun
 .b{font-weight:700}
 .t16{font-size:17px;font-weight:800}
 .big{font-family:var(--f-display);font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.05}
-.num{font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.g3 .num{font-size:clamp(13px,3.9vw,16px)}
 .sec{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:8px 4px 0}
 .sec button{font-size:13px;letter-spacing:0;text-transform:none}
 .btn{min-height:46px;border-radius:14px;border:0;padding:0 16px;font-weight:700;font-size:14.5px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
@@ -296,7 +297,7 @@ nav.tabs button[aria-current="page"] span{background:var(--sunk);box-shadow:inse
 'use strict';
 /* ================== utilidades ================== */
 var KEY = 'sopa-solidaria-v1';
-var VERSAO = '2.3';
+var VERSAO = '2.4';
 function $(s){ return document.querySelector(s); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var s = String(v == null ? '' : v).trim(); if (s.indexOf(',') >= 0) s = s.replace(/\./g, '').replace(',', '.'); var n = parseFloat(s); return isFinite(n) ? n : 0; }
@@ -621,6 +622,11 @@ function periodo(tipo, off){
   } else if (tipo === 'mes'){
     a = new Date(y, m + off, 1); b = new Date(y, m + off + 1, 1); label = MES[a.getMonth()] + ' ' + a.getFullYear();
     var k = 1; for (var d = a; d < b; d = addDays(d, 7)){ var e = addDays(d, 7); bk.push({rot:'Sem ' + k++, a:d, b:e < b ? e : b}); }
+  } else if (tipo === 'tudo'){
+    var ds = lancs().map(function(l){ return l.data; }).filter(Boolean).sort(); var p0 = ds.length ? pd(ds[0]) : n; var pf = ds.length ? pd(ds[ds.length - 1]) : n; if (pf < n) pf = n;
+    a = new Date(p0.getFullYear(), p0.getMonth(), 1); b = new Date(pf.getFullYear(), pf.getMonth() + 1, 1); label = 'Desde o início';
+    var ini = new Date(b.getFullYear(), b.getMonth() - 12, 1); if (ini < a) ini = a;
+    for (var dm = ini; dm < b; dm = new Date(dm.getFullYear(), dm.getMonth() + 1, 1)) bk.push({rot:MESC[dm.getMonth()], a:dm, b:new Date(dm.getFullYear(), dm.getMonth() + 1, 1)});
   } else {
     var tam = tipo === 'tri' ? 3 : tipo === 'seme' ? 6 : 12;
     var idx = Math.floor(m / tam) + off; a = new Date(y, idx * tam, 1); b = new Date(y, idx * tam + tam, 1);
@@ -701,9 +707,9 @@ VIEWS.inicio = function(){
       '<div class="steps">' + passos.map(function(p, i){ return '<button class="step' + (p[0] ? ' ok' : '') + '" data-a="' + p[3] + '" data-v="' + p[4] + '" data-x="' + p[5] + '"><span class="n">' + (p[0] ? ic('check', 16) : (i + 1)) + '</span><span class="grow stack" style="gap:1px"><span class="st b">' + p[1] + '</span><span class="tiny muted">' + p[2] + '</span></span>' + ic('chev', 18) + '</button>'; }).join('') + '</div>' +
       '<div class="row wrapr">' + (Object.keys(S.recs).some(function(k){ return S.recs[k].ex && !S.recs[k].d; }) ? '' : '<button class="btn ghost sm" data-a="exemplos">Ver com exemplo</button>') + '<button class="btn out sm" data-a="semGuia">Esconder</button></div></div>';
   }
-  h += '<div class="card hero stack"><span class="small m b">Saldo em caixa</span><span class="big">' + brl(tudo.saldo) + '</span>' +
+  h += '<button class="card hero stack" style="text-align:left" data-a="verTudo"><span class="small m b">Saldo em caixa</span><span class="big">' + brl(tudo.saldo) + '</span>' + (tudo.saldo < 0 ? '<span class="small b" style="color:var(--yel)">Saiu mais do que entrou. Toque para ver todos os lançamentos.</span>' : '') +
     '<div class="g2"><div style="background:var(--pet2);border-radius:14px;padding:10px 12px" class="stack"><span class="tiny m b" style="gap:0">Entrou no mês</span><span class="b num" style="color:var(--yel)">+ ' + brl(mes.e) + '</span></div>' +
-    '<div style="background:var(--pet2);border-radius:14px;padding:10px 12px" class="stack"><span class="tiny m b">Saiu no mês</span><span class="b num">− ' + brl(mes.s) + '</span></div></div></div>';
+    '<div style="background:var(--pet2);border-radius:14px;padding:10px 12px" class="stack"><span class="tiny m b">Saiu no mês</span><span class="b num">− ' + brl(mes.s) + '</span></div></div></button>';
   var p = proximaSopa();
   if (p){
     var st = escalaStatus(p); var rc = get(p.receitaId);
@@ -814,8 +820,9 @@ VIEWS.compra = function(){
 VIEWS.caixa = function(){
   var p = periodo(V.per, V.off); var L = lancsEntre(p.a, p.b).sort(function(a, b){ return b.data.localeCompare(a.data) || b.u - a.u; }); var t = somar(L);
   var mx = 1; p.bk.forEach(function(x){ mx = Math.max(mx, x.e, x.s); });
-  var h = '<div class="seg" role="group" aria-label="Período">' + [['sem','Semana'],['mes','Mês'],['tri','Trim.'],['seme','Sem.'],['ano','Ano']].map(function(x){ return '<button data-a="per" data-v="' + x[0] + '" aria-pressed="' + (V.per === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  var h = '<div class="seg" role="group" aria-label="Período">' + [['sem','Semana'],['mes','Mês'],['tri','Trim.'],['seme','Sem.'],['ano','Ano'],['tudo','Tudo']].map(function(x){ return '<button data-a="per" data-v="' + x[0] + '" aria-pressed="' + (V.per === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>';
   h += '<div class="row between"><button class="icb" data-a="off" data-v="-1" aria-label="Período anterior">' + ic('left') + '</button><span class="b">' + esc(p.label) + '</span><button class="icb" data-a="off" data-v="1" aria-label="Próximo período"' + (V.off >= 0 ? ' disabled style="opacity:.4"' : '') + '>' + ic('chev') + '</button></div>';
+  var tg = somar(lancs()); h += '<button class="card row between" style="text-align:left;color:var(--ink);padding:12px 16px" data-a="per" data-v="tudo"><span class="small b">Saldo total do caixa</span><span class="b num" style="color:' + (tg.saldo < 0 ? 'var(--warn)' : 'var(--good)') + '">' + brl(tg.saldo) + '</span></button>';
   h += '<div class="g3"><div class="card stack" style="padding:12px;gap:4px"><span class="tiny muted">Entradas</span><span class="b num" style="color:var(--acc)">' + brl(t.e) + '</span></div><div class="card stack" style="padding:12px;gap:4px"><span class="tiny muted">Saídas</span><span class="b num" style="color:var(--warn)">' + brl(t.s) + '</span></div><div class="card hero stack" style="padding:12px;gap:4px"><span class="tiny m">Resultado</span><span class="b num" style="color:var(--yel)">' + brl(t.saldo) + '</span></div></div>';
   h += '<div class="card stack"><div class="row between"><span class="b small">Por ' + (V.per === 'sem' ? 'dia' : V.per === 'mes' ? 'semana' : 'mês') + '</span><span class="row" style="gap:10px"><span class="lg"><i class="e" style="background:var(--pet)"></i>Entrou</span><span class="lg"><i style="background:var(--yel)"></i>Saiu</span></span></div>' +
     '<div class="chart">' + p.bk.map(function(x){ return '<div class="bk" title="' + esc(x.rot) + ': entrou ' + brl(x.e) + ', saiu ' + brl(x.s) + '"><i class="e" style="height:' + (x.e / mx * 100) + '%"></i><i class="s" style="height:' + (x.s / mx * 100) + '%"></i></div>'; }).join('') + '</div>' +
@@ -1030,7 +1037,8 @@ function autoAltura(t){ t.style.height = 'auto'; t.style.height = Math.max(120, 
 function fechar(cancel){ if (cancel && D && D._novas) D._novas.forEach(function(id){ apagar(id); }); SK = null; D = null; renderSheet(); }
 function quando(u){ if (!u) return ''; var d = new Date(u); return ymd(d) === hoje() ? 'Editada hoje às ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : 'Editada em ' + dFull(ymd(d)); }
 function cab(t, apagarAct){ return '<div class="row between"><h2>' + t + '</h2><div class="row">' + (apagarAct ? '<button class="icb" style="background:var(--warnsoft);color:var(--warn)" ' + apagarAct + ' aria-label="Apagar">' + ic('trash', 20) + '</button>' : '') + '<button class="icb" data-a="cancelar" aria-label="Fechar">' + ic('close') + '</button></div></div>'; }
-function inp(label, path, opt){ opt = opt || {}; var id = 'f_' + path.replace(/\./g, '_'); var v = getPath(D, path); return '<div class="f"' + (opt.st ? ' style="' + opt.st + '"' : '') + '><label for="' + id + '">' + label + '</label><input id="' + id + '" data-b="' + path + '" value="' + esc(v == null ? '' : v) + '"' + (opt.type ? ' type="' + opt.type + '"' : '') + (opt.im ? ' inputmode="' + opt.im + '"' : '') + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + '></div>'; }
+function moeda(v){ return (Math.round(num(v) * 100) / 100).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}); }
+function inp(label, path, opt){ opt = opt || {}; var id = 'f_' + path.replace(/\./g, '_'); var v = getPath(D, path); var din = opt.money || /R\$/.test(label); if (din){ opt.im = 'numeric'; opt.ph = opt.ph || '0,00'; if (v !== '' && v != null) v = moeda(v); } return '<div class="f"' + (opt.st ? ' style="' + opt.st + '"' : '') + '><label for="' + id + '">' + label + '</label><input id="' + id + '" data-b="' + path + '" value="' + esc(v == null ? '' : v) + '"' + (opt.type ? ' type="' + opt.type + '"' : '') + (opt.im ? ' inputmode="' + opt.im + '"' : '') + (din ? ' data-money="1" autocomplete="off"' : '') + (opt.ph ? ' placeholder="' + esc(opt.ph) + '"' : '') + '></div>'; }
 function sel(label, path, opts, opt){ opt = opt || {}; var id = 'f_' + path.replace(/\./g, '_'); var v = getPath(D, path); return '<div class="f"><label for="' + id + '">' + label + '</label><select id="' + id + '" data-b="' + path + '"' + (opt.live ? ' data-live="1"' : '') + '>' + opts.map(function(o){ var val = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(val) + '"' + (String(v) === String(val) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>'; }
 function chk(label, path){ return '<label class="ck"><input type="checkbox" data-b="' + path + '"' + (getPath(D, path) ? ' checked' : '') + '>' + label + '</label>'; }
 function fotoCampo(label, path, max){ var img = foto(getPath(D, path)); return '<div class="photo">' + (img ? '<img src="' + img + '" alt="">' : '<span class="thumb" style="width:72px;height:72px">' + ic('cam', 28) + '</span>') + '<div class="stack" style="gap:6px"><span class="small muted">' + label + '</span><div class="row"><label class="btn ghost filebtn">' + ic('cam', 18) + (img ? 'Trocar' : 'Tirar foto') + '<input type="file" accept="image/*" capture="environment" data-photo="' + path + '" data-max="' + (max || 720) + '" aria-label="' + esc(label) + '"></label>' + (img ? '<button class="btn danger" data-a="semFoto" data-v="' + path + '">Tirar</button>' : '') + '</div></div></div>'; }
@@ -1055,13 +1063,14 @@ SHEETS.item = function(d){
     chk('Já peguei', 'ok') + chk('Foi doado (não entra no gasto)', 'doado') +
     '<button class="btn pri full" data-a="salvarItem">Salvar item</button>';
 };
-SHEETS.fechar = function(d){ var c = compraAlvo(); var t = totalCompra(c); return cab('Finalizar compra') + '<div class="card row between"><span>Total gasto</span><span class="big" style="font-size:24px">' + brl(t) + '</span></div>' + fotoCampo('Foto da nota fiscal (para a prestação de contas)', 'nota', 1100) + '<span class="small muted">Vai entrar no caixa como saída de ' + brl(t) + ' em ' + dFull(c.data) + '.</span><button class="btn pri full" data-a="salvarFechar">Finalizar e lançar no caixa</button>'; };
+SHEETS.fechar = function(d){ var c = compraAlvo(); var t = totalCompra(c); return cab('Finalizar compra') + '<div class="card row between"><span>Total gasto</span><span class="big" style="font-size:24px">' + brl(t) + '</span></div>' + fotoCampo('Foto da nota fiscal (para a prestação de contas)', 'nota', 1100) + '<div class="infobox">O app lança sozinho uma <b>saída de ' + brl(t) + '</b> no Caixa, com a data de hoje (' + dFull(hoje()) + '). <b>Não lance esta compra de novo à mão</b>, senão ela conta duas vezes.</div><button class="btn pri full" data-a="salvarFechar">Finalizar e lançar no caixa</button>'; };
 SHEETS.lanc = function(d){
   var auto = d.compraId;
   return cab(d.id ? 'Lançamento' : (d.tipo === 'ent' ? 'Nova entrada' : 'Nova saída'), d.id && !auto ? 'data-a="confirmar" data-v="apagarLanc" data-msg="Apagar este lançamento?"' : '') +
     (auto ? '<div class="infobox">Este lançamento vem de uma compra. Para mudar o valor, edite a compra.</div><button class="btn ghost" data-a="abrirCompra" data-v="' + d.compraId + '">Abrir a compra</button>' :
     '<div class="seg" role="group" aria-label="Tipo"><button data-a="tipoL" data-v="ent" aria-pressed="' + (d.tipo === 'ent') + '">Entrada / doação</button><button data-a="tipoL" data-v="sai" aria-pressed="' + (d.tipo === 'sai') + '">Saída</button></div>' +
-    inp('Valor (R$)', 'valor', {im:'decimal', ph:'0,00'}) + inp('Data', 'data', {type:'date'}) +
+    (d._dup ? '<div class="warnbox">' + esc(d._dup) + '</div><button class="btn out full" data-a="salvarLancDup">Não é repetido: salvar mesmo assim</button>' : '') +
+    inp('Valor (R$)', 'valor', {ph:'0,00'}) + inp('Data', 'data', {type:'date'}) +
     sel('Forma', 'forma', d.tipo === 'ent' ? ['Pix','Dinheiro','Transferência','Alimentos','Outro'] : ['Dinheiro','Pix','Cartão','Transferência','Outro']) +
     inp('Descrição', 'desc', {ph:d.tipo === 'ent' ? 'Ex.: Doação na sopa de sábado' : 'Ex.: Gás de cozinha'}) +
     (d.tipo === 'ent' ? inp('Quem doou (opcional)', 'doador') : '') +
@@ -1145,7 +1154,7 @@ A.go = function(v, el){ ir(v, el.dataset.id); };
 A.voltar = function(){ ir(PAI[V.view] || 'inicio'); };
 A.filtro = function(v){ V.f = v; render(); };
 A.per = function(v){ V.per = v; V.off = 0; render(); };
-A.off = function(v){ V.off = Math.min(0, V.off + num(v)); render(); };
+A.off = function(v){ if (V.per === 'tudo') return; V.off = Math.min(0, V.off + num(v)); render(); };
 A.mes = function(v){ V.mes = new Date(V.mes.getFullYear(), V.mes.getMonth() + num(v), 1); render(); };
 A.dia = function(v){ V.dia = v; render(); };
 A.cancelar = function(){ fechar(true); };
@@ -1233,14 +1242,21 @@ A.salvarItem = function(){
 };
 A.apagarItem = function(){ var c = compraAlvo(); var id = D.id; c.itens = (c.itens || []).filter(function(i){ if (i.id === id){ if (i.foto) apagar(i.foto); if (i.fotoProd && !fotoEmUso(i.fotoProd, i.id)) apagar(i.fotoProd); } return i.id !== id; }); fechar(true); gravar(c); atualizaLancCompra(c); };
 function atualizaLancCompra(c){ if (!c.fechada) return; var l = get('L' + c.id) || {id:'L' + c.id, c:'lanc'}; var ms = []; (c.itens || []).forEach(function(i){ var m = mercItem(i, c); if (m && ms.indexOf(m) < 0) ms.push(m); }); l.tipo = 'sai'; l.valor = totalCompra(c); l.data = c.data; l.forma = 'Compra'; l.desc = 'Compra · ' + (ms.join(', ') || c.mercado || 'mercado'); l.compraId = c.id; l.comp = c.nota || ''; l.ex = c.ex; gravar(l); }
-A.salvarFechar = function(){ var c = compraAlvo(); c.fechada = true; c.data = c.data || hoje(); c.nota = D.nota || ''; D._novas = []; fechar(); gravar(c, true); atualizaLancCompra(c); ir('compras'); toast('Compra finalizada e lançada no caixa'); };
+A.salvarFechar = function(){ var c = compraAlvo(); c.fechada = true; c.data = hoje(); c.nota = D.nota || ''; D._novas = []; fechar(); gravar(c, true); atualizaLancCompra(c); ir('compras'); toast('Compra finalizada e lançada no caixa'); };
 A.reabrir = function(){ var c = compraAlvo(); c.fechada = false; gravar(c, true); if (get('L' + c.id)) apagar('L' + c.id); else render(); toast('Compra reaberta. O lançamento saiu do caixa até finalizar de novo.'); };
 A.tipoL = function(v){ D.tipo = v; D.forma = v === 'ent' ? 'Pix' : 'Dinheiro'; renderSheet(); };
 A.salvarLanc = function(){
   if (num(D.valor) <= 0 && D.forma !== 'Alimentos'){ toast('Digite o valor.'); return; }
+  if (!D._dupOk){
+    var v0 = num(D.valor), d0 = pd(D.data || hoje());
+    var par = lancs().filter(function(l){ return l.id !== D.id && l.tipo === D.tipo && Math.abs(num(l.valor) - v0) < 0.005 && Math.abs(pd(l.data) - d0) <= 45 * 864e5; })[0];
+    if (par){ D._dup = 'Já existe ' + (D.tipo === 'ent' ? 'uma entrada' : 'uma saída') + ' de ' + brl(v0) + ' em ' + dFull(par.data) + ': “' + (par.desc || '') + '”' + (par.compraId ? ' (lançada sozinha ao finalizar a compra)' : '') + '. Se for o mesmo gasto, não salve de novo.'; renderSheet(); return; }
+  }
   var l = D.id ? get(D.id) : {id:uid(), c:'lanc'}; l.tipo = D.tipo; l.valor = num(D.valor); l.data = D.data || hoje(); l.forma = D.forma; l.desc = String(D.desc || '').trim(); l.doador = String(D.doador || '').trim(); l.comp = D.comp || '';
   D._novas = []; fechar(); gravar(l); toast(l.tipo === 'ent' ? 'Entrada registrada' : 'Saída registrada');
 };
+A.verTudo = function(){ V.per = 'tudo'; V.off = 0; ir('caixa'); };
+A.salvarLancDup = function(){ D._dupOk = true; A.salvarLanc(); };
 A.tipoE = function(v){ D.tipo = v; if (v === 'sopa' && !(D.escala || []).length) D.escala = escalaPadrao(); renderSheet(); };
 A.addTarefa = function(){ D.escala = D.escala || []; D.escala.push({id:uid(), tarefa:'', hora:'', vagas:1, pessoas:[]}); renderSheet(); };
 A.rmTarefa = function(v){ D.escala.splice(num(v), 1); renderSheet(); };
@@ -1463,6 +1479,7 @@ document.addEventListener('input', function(e){
   var el = e.target;
   if (el.id === 'busca'){ V.q = el.value; $('#ngrid').innerHTML = gradeNotas(); return; }
   if (el.id === 'buscaP'){ V.qp = el.value; $('#plist').innerHTML = listaPrecos(); return; }
+  if (el.dataset.money){ var dg = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 11); el.value = dg ? (parseInt(dg, 10) / 100).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}) : ''; try { el.setSelectionRange(el.value.length, el.value.length); } catch (e2) {} }
   if (el.dataset.auto) autoAltura(el); if (el.dataset.b != null && D && el.type !== 'checkbox'){ setPath(D, el.dataset.b, el.value); if (el.dataset.live) renderSheet(); if (SK === 'item' && /qtd|preco/.test(el.dataset.b)) atualizaTotalItem(); }
 });
 function atualizaTotalItem(){ var s = $('#sheet .row.between.small .b'); if (s) s.textContent = D.doado ? 'Doado' : brl(num(D.qtd) * num(D.preco)); }
